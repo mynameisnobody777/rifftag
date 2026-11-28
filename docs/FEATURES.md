@@ -377,6 +377,47 @@ matter), and **minutes are not capped at 59**, since LRC has no hours field.
 Reopening the dialog picks up an `.lrc` that is already there, so a half-done
 sync is editable rather than something to start over.
 
+**Make YouTube videos** (Tools → Make YouTube videos…, Ctrl+Shift+Y, or the
+toolbar button; added 2026-11-28, 0.7). Dave's routine before: make a
+thumbnail, fuse it with the song in an online audio-to-video tool or a video
+editor, export, upload. This turns the selection (or the whole list) into
+upload-ready MP4s in a `YouTube` subfolder beside each song — a whole album in
+one pass. Engine `rifftag/ytvideo.py`, window `rifftag/gui/ytvideo.py`.
+
+* **What each video shows**, first match wins: a picture or clip picked for
+  that song in the dialog → an image/video **named like the song**
+  (`03 - Song.jpg`, `.png`, `.mp4`…; a picture beats a clip) → the one
+  picture or clip chosen for every song → the song's embedded cover → folder
+  art (`folder/cover/front/album.jpg|png`). So "album cover for all" is the
+  default, "a separate image per song" is either per-row picking or just
+  naming the files to match. Name matching can be switched off.
+* **Layouts:** blurred copy of the picture behind it (default; square art
+  fills a 16:9 frame without bars), black bars, or crop to fill. **Sizes:**
+  1920×1080, or 3840×2160 (YouTube gives 4K uploads its better VP9 encode,
+  so even a still looks sharper).
+* **A picture** is composed once into a single PNG frame by ffmpeg (same
+  graph as the preview), then looped at 2 fps, `-tune stillimage`. **A clip**
+  is looped (`-stream_loop -1`; GIFs `-ignore_loop 0`), laid out the same way,
+  30 fps, cut at the song's length. Audio is always AAC 384 kbps / 48 kHz —
+  YouTube's recommended stereo upload — so its re-encode starts from the best
+  copy. Timing on a real 4-min song: ~16 s (≈10 s of that is the audio).
+  **Don't benchmark with synthetic tones or noise**: ffmpeg's AAC coder is
+  3–4× slower on them than on music, which looked like a 40 s/song problem
+  on 2026-11-28 until a real track was tried.
+* **Names:** `Artist - Title.mp4` by default because YouTube pre-fills the
+  upload's title from the file name; or `01 - Title`, or the song's own name.
+  A colon becomes " - ".
+* **Tags:** the video is tagged through tagio like any MP4 (title, artist,
+  album, year, cover…).
+* **Safety:** songs are never written; each video is made as a hidden
+  `.<name>.rifftag-making.mp4` and renamed only when done, so a stop or a
+  failure never leaves something that looks finished; an existing video is
+  skipped ("already made"). One bad picture doesn't stop the batch.
+* **Not done (deliberately, for now):** uploading. The YouTube Data API needs
+  an OAuth sign-in and a Google Cloud project, and uploads from an unaudited
+  project are locked Private until Google's compliance audit passes. Dave
+  uploads by hand; revisit if he asks.
+
 **Format conversion** (Tools → Convert audio format…, or the toolbar button)
 is an addition, not a Tag&Rename feature. It converts the selection — or the
 whole list when nothing is selected — to **MP3** (VBR V0/V2 or 320/256/192

@@ -33,6 +33,7 @@ from ..tagio import (Picture, TagError, WriteOptions, read, remove_tags,
 from .. import tracknum
 from .art import ArtDropLabel, ArtError, as_jpeg
 from .convert import ConvertDialog
+from .ytvideo import YouTubeVideoDialog
 from .dialogs import AutoFillTrackDialog
 from .lrcsync import LrcSyncDialog
 from .lyrics import LyricsCleanDialog, LyricsImportDialog
@@ -526,6 +527,7 @@ class MainWindow(QMainWindow):
                 ("Auto fill track #…", self._autofill_track),
                 ("Auto fill episode #…", self._autofill_episode),
                 ("Convert audio format…", self._convert),
+                ("Make YouTube videos…\tCtrl+Shift+Y", self._youtube_videos),
                 ("Release Check…\tF9", self._release_check),
                 ("Clean lyrics for streaming…", self._clean_lyrics),
                 ("Import lyrics from text files…", self._import_lyrics),
@@ -539,6 +541,8 @@ class MainWindow(QMainWindow):
             act.triggered.connect(slot)
             if slot == self._video_lookup:
                 act.setShortcut("Ctrl+Shift+W")   # the toolbar button has none
+            if slot == self._youtube_videos:
+                act.setShortcut("Ctrl+Shift+Y")
             tools.addAction(act)
 
         opts = self.menuBar().addMenu("&Options")
@@ -612,6 +616,8 @@ class MainWindow(QMainWindow):
         "web": ("applications-internet", "web-browser", "globe",
                 "network-workgroup"),
         "convert": ("media-optical", "audio-x-generic", "system-run"),
+        "youtube": ("video-x-generic", "applications-multimedia",
+                    "media-video"),
     }
 
     #: Qt's own icons, used when the desktop theme has nothing. This is what
@@ -634,6 +640,7 @@ class MainWindow(QMainWindow):
         "episode": QStyle.StandardPixmap.SP_FileDialogListView,
         "web": QStyle.StandardPixmap.SP_DriveNetIcon,
         "convert": QStyle.StandardPixmap.SP_DriveDVDIcon,
+        "youtube": QStyle.StandardPixmap.SP_MediaPlay,
     }
 
     @staticmethod
@@ -726,6 +733,7 @@ class MainWindow(QMainWindow):
         self.act_tmdb.triggered.connect(self._video_lookup)
         bar.addAction(self.act_tmdb)
         act("convert", "Convert audio format…", self._convert)
+        act("youtube", "Make YouTube videos…", self._youtube_videos)
 
         stored = str(self.settings.value("toolbar_place", "list") or "list")
         self._place_toolbar(stored)
@@ -996,6 +1004,22 @@ class MainWindow(QMainWindow):
             return
         dialog = ConvertDialog(tracks, self.write_options, self)
         dialog.converted.connect(self._converted)
+        dialog.exec()
+
+    def _youtube_videos(self) -> None:
+        """Songs -> upload-ready videos; the selection, or the whole list.
+
+        Safe to default to everything for the same reason as Convert: the
+        videos go to a subfolder and the songs are never written.
+        """
+        tracks = self.selected_tracks() or self.model.all_tracks()
+        if not tracks:
+            QMessageBox.information(self, APP,
+                                    "Nothing in the list to make videos of.")
+            return
+        dialog = YouTubeVideoDialog(tracks, self.write_options, self,
+                                    settings=self.settings)
+        dialog.made.connect(self._converted)
         dialog.exec()
 
     def _converted(self) -> None:

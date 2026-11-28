@@ -29,6 +29,8 @@ rifftag/
   tracknum.py  the track # format menu and auto fill
   webimport.py MusicBrainz and Discogs lookup (stdlib urllib, no deps)
   subtitles.py embed sidecar .srt/.ass into MKV (mkvmerge remux, verified)
+  ytvideo.py   songs -> YouTube MP4s: picture choice, layout graphs,
+               the ffmpeg runs (picture composed once, then looped)
   tmdb.py      TMDB movie/TV lookup and file-name guessing (reuses
                webimport's _get; parsing tested from canned JSON)
   gui/
@@ -43,6 +45,8 @@ rifftag/
                  Multimedia is not installed
     statusbar.py the totals strip (files / time / size, listed and selected)
     convert.py   the Convert audio format dialog and its worker thread
+    ytvideo.py   the Make YouTube videos dialog: per-song pictures, preview,
+                 worker thread
     lyrics.py    Clean lyrics for streaming, and Import lyrics from files
     preflight.py the Release Check report and its loudness worker
     lrcsync.py   tap-to-sync: time the lyrics against the playing track
