@@ -405,8 +405,10 @@ one pass. Engine `rifftag/ytvideo.py`, window `rifftag/gui/ytvideo.py`.
   3–4× slower on them than on music, which looked like a 40 s/song problem
   on 2026-11-28 until a real track was tried.
 * **Names:** `Artist - Title.mp4` by default because YouTube pre-fills the
-  upload's title from the file name; or `01 - Title`, or the song's own name.
-  A colon becomes " - ".
+  upload's title from the file name; or `Artist - Title (Year)`,
+  `Title (by Artist)`, `Title (by Artist) Year`, `01 - Title`, or the song's
+  own name. The Year comes from the year tag and is simply left off when
+  empty. A colon becomes " - ".
 * **Tags:** the video is tagged through tagio like any MP4 (title, artist,
   album, year, cover…).
 * **Safety:** songs are never written; each video is made as a hidden

@@ -130,6 +130,17 @@ def test_other_namings(song):
     assert ytvideo.plan([t], naming="same")[0].dst.name == "01 - Song.mp4"
 
 
+def test_title_by_artist_namings(song):
+    t = song(year="2024")
+    name = lambda n: ytvideo.plan([t], naming=n)[0].dst.name
+    assert name("title_by") == "Song One (by Dave).mp4"
+    assert name("title_by_year") == "Song One (by Dave) 2024.mp4"
+    assert name("artist_title_year") == "Dave - Song One (2024).mp4"
+    t2 = song("02 - B", title="B")             # no year: just leave it off
+    assert ytvideo.plan([t2], naming="title_by_year")[0].dst.name == \
+        "B (by Dave).mp4"
+
+
 def test_two_songs_one_name_and_existing_videos_are_skipped(song):
     a, b = song("01 - A"), song("02 - B")      # same artist and title
     jobs = ytvideo.plan([a, b])

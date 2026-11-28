@@ -68,6 +68,9 @@ LAYOUTS = {
 #: key -> label
 NAMINGS = {
     "artist_title": "Artist - Title",
+    "artist_title_year": "Artist - Title (Year)",
+    "title_by": "Title (by Artist)",
+    "title_by_year": "Title (by Artist) Year",
     "track_title": "01 - Title",
     "same": "Same as the song file",
 }
@@ -179,9 +182,16 @@ def output_name(track, naming: str) -> str:
     values = getattr(track, "values", {}) or {}
     artist = str(values.get("artist") or "").strip()
     title = str(values.get("title") or "").strip()
+    year = str(values.get("year") or "").strip()[:10]
     stem = Path(track.path).stem
-    if naming == "artist_title" and title:
+    if naming in ("artist_title", "artist_title_year") and title:
         name = f"{artist} - {title}" if artist else title
+        if naming == "artist_title_year" and year:
+            name += f" ({year})"
+    elif naming in ("title_by", "title_by_year") and title:
+        name = f"{title} (by {artist})" if artist else title
+        if naming == "title_by_year" and year:
+            name += f" {year}"
     elif naming == "track_title" and title:
         num = str(values.get("track") or "").split("/", 1)[0].strip()
         name = f"{num.zfill(2)} - {title}" if num.isdigit() else title
