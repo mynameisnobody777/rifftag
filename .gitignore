@@ -26,3 +26,6 @@ node_modules/
 # a tripwire in case a copy is ever dropped back in.
 docs/refpics/
 docs/tagrename-help-extracted.txt
+
+# Personal artwork (Dave in the shot) - not for the public repo or site.
+web/source-art/Riff-and-Dave*
