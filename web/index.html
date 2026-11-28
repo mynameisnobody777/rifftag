@@ -400,7 +400,10 @@
     font: 400 .85rem/1.5 var(--mono); color: #c7d6de; padding-top: 12px;
     display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap;
   }
-  dialog.viewer button.close {
+  dialog.viewer .viewer-actions { display: flex; gap: 22px; align-items: center; }
+  dialog.viewer a.close { color: #19e3ff; text-decoration: none; }
+  dialog.viewer a.close[hidden] { display: none; }
+  dialog.viewer .close {
     background: none; border: 0; color: inherit; cursor: pointer;
     font: 500 .8rem/1 var(--mono); letter-spacing: .06em; text-transform: uppercase;
   }
@@ -481,17 +484,27 @@
   @media (max-width: 860px) { .walls { grid-template-columns: 1fr; } }
   .wall {
     border: 1px solid var(--rule); border-radius: 10px; overflow: hidden;
-    background: var(--panel); box-shadow: var(--shadow); text-decoration: none; color: var(--fg);
+    background: var(--panel); box-shadow: var(--shadow); color: var(--fg);
     display: flex; flex-direction: column;
   }
+  .wall-view { display: block; overflow: hidden; cursor: zoom-in; position: relative; }
+  .wall-view::after {
+    content: "Preview"; position: absolute; right: 10px; bottom: 10px;
+    font: 500 .7rem/1 var(--mono); letter-spacing: .06em; text-transform: uppercase;
+    padding: 7px 9px; border-radius: 5px; color: var(--text);
+    background: rgba(9,14,18,.82); border: 1px solid rgba(255,255,255,.16);
+    opacity: 0; transition: opacity .18s ease;
+  }
+  .wall-view:hover::after, .wall-view:focus-visible::after { opacity: 1; }
   .wall img { width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; transition: transform .35s ease; }
-  .wall:hover img { transform: scale(1.03); }
+  .wall-view:hover img { transform: scale(1.03); }
   .wall span {
     font: 400 .8rem/1.4 var(--mono); color: var(--fg-dim); padding: 12px 14px;
     border-top: 1px solid var(--rule); display: flex; justify-content: space-between; gap: 10px;
     position: relative; background: var(--panel);
   }
-  .wall span b { color: var(--accent); font-weight: 500; }
+  .wall span a { color: var(--accent); font-weight: 500; text-decoration: none; }
+  .wall span a:hover { text-decoration: underline; }
   @media (prefers-reduced-motion: reduce) { .wall img { transition: none; } }
 
   footer { border-top: 1px solid var(--rule); padding-block: 36px 56px; color: var(--fg-dim); font-size: .9rem; }
@@ -922,18 +935,24 @@
           films. Take him home: three wallpapers, free like the rest of it.
         </p>
         <div class="walls">
-          <a class="wall" href="img/riff/riff-wallpaper-1.jpg" download="RiffTag-Riff-wallpaper-1920x1080-1.jpg">
-            <img src="img/riff/riff-wallpaper-1-thumb.webp" loading="lazy" alt="Riff in a leather chair in a neon studio, sunglasses on and guitar in hand, feet up with RIFF and TAG on his soles.">
-            <span>1920 × 1080 <b>Download</b></span>
-          </a>
-          <a class="wall" href="img/riff/riff-wallpaper-2.jpg" download="RiffTag-Riff-wallpaper-1920x1080-2.jpg">
-            <img src="img/riff/riff-wallpaper-2-thumb.webp" loading="lazy" alt="Riff giving a thumbs-up from an armchair in a studio full of speakers, monitors and film reels, under the RiffTag logo.">
-            <span>1920 × 1080 <b>Download</b></span>
-          </a>
-          <a class="wall" href="img/riff/riff-wallpaper-3.jpg" download="RiffTag-Riff-wallpaper-1920x1080-3.jpg">
-            <img src="img/riff/riff-wallpaper-3-thumb.webp" loading="lazy" alt="Riff skating along a film strip past floating tags, file names and the RiffTag logo.">
-            <span>1920 × 1080 <b>Download</b></span>
-          </a>
+          <div class="wall">
+            <a class="wall-view" href="img/riff/riff-wallpaper-1.jpg" data-download="RiffTag-Riff-wallpaper-1920x1080-1.jpg" aria-label="Preview wallpaper 1 full size">
+              <img src="img/riff/riff-wallpaper-1-thumb.webp" loading="lazy" alt="Riff in a leather chair in a neon studio, sunglasses on and guitar in hand, feet up with RIFF and TAG on his soles.">
+            </a>
+            <span>1920 × 1080 <a href="img/riff/riff-wallpaper-1.jpg" download="RiffTag-Riff-wallpaper-1920x1080-1.jpg">Download</a></span>
+          </div>
+          <div class="wall">
+            <a class="wall-view" href="img/riff/riff-wallpaper-2.jpg" data-download="RiffTag-Riff-wallpaper-1920x1080-2.jpg" aria-label="Preview wallpaper 2 full size">
+              <img src="img/riff/riff-wallpaper-2-thumb.webp" loading="lazy" alt="Riff giving a thumbs-up from an armchair in a studio full of speakers, monitors and film reels, under the RiffTag logo.">
+            </a>
+            <span>1920 × 1080 <a href="img/riff/riff-wallpaper-2.jpg" download="RiffTag-Riff-wallpaper-1920x1080-2.jpg">Download</a></span>
+          </div>
+          <div class="wall">
+            <a class="wall-view" href="img/riff/riff-wallpaper-3.jpg" data-download="RiffTag-Riff-wallpaper-1920x1080-3.jpg" aria-label="Preview wallpaper 3 full size">
+              <img src="img/riff/riff-wallpaper-3-thumb.webp" loading="lazy" alt="Riff skating along a film strip past floating tags, file names and the RiffTag logo.">
+            </a>
+            <span>1920 × 1080 <a href="img/riff/riff-wallpaper-3.jpg" download="RiffTag-Riff-wallpaper-1920x1080-3.jpg">Download</a></span>
+          </div>
         </div>
       </div>
     </div>
@@ -983,11 +1002,14 @@
   <span>Top</span>
 </button>
 
-<dialog class="viewer" id="viewer" aria-label="Screenshot, full size">
+<dialog class="viewer" id="viewer" aria-label="Full-size picture">
   <img id="viewer-img" src="" alt="">
   <figcaption>
     <span id="viewer-caption"></span>
-    <button class="close" type="button" id="viewer-close">Close · Esc</button>
+    <span class="viewer-actions">
+      <a class="close" id="viewer-download" href="#" download hidden>Download</a>
+      <button class="close" type="button" id="viewer-close" autofocus>Close · Esc</button>
+    </span>
   </figcaption>
 </dialog>
 
@@ -1028,6 +1050,7 @@
     var viewer = document.getElementById('viewer');
     var image = document.getElementById('viewer-img');
     var caption = document.getElementById('viewer-caption');
+    var download = document.getElementById('viewer-download');
     if (!viewer || !viewer.showModal) { return; }   // no dialog support: links still work
 
     document.querySelectorAll('.shot button.zoom').forEach(function (button) {
@@ -1038,6 +1061,23 @@
         image.src = shot.getAttribute('src');
         image.alt = shot.getAttribute('alt') || '';
         caption.textContent = text ? text.textContent.trim() : '';
+        download.hidden = true;
+        viewer.showModal();
+      });
+    });
+
+    // Wallpapers: preview the full picture, with a download link beside Close.
+    // Without dialog support the thumbnail link simply opens the picture.
+    document.querySelectorAll('a.wall-view').forEach(function (link) {
+      link.addEventListener('click', function (event) {
+        event.preventDefault();
+        var thumb = link.querySelector('img');
+        image.src = link.getAttribute('href');
+        image.alt = thumb.getAttribute('alt') || '';
+        caption.textContent = 'Wallpaper · 1920 × 1080';
+        download.href = link.getAttribute('href');
+        download.setAttribute('download', link.dataset.download);
+        download.hidden = false;
         viewer.showModal();
       });
     });
