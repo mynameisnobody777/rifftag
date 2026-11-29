@@ -14,13 +14,13 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
-from PyQt6.QtCore import QObject, QThread, Qt, pyqtSignal
-from PyQt6.QtGui import QPixmap
+from PyQt6.QtCore import QObject, QThread, Qt, QUrl, pyqtSignal
+from PyQt6.QtGui import QDesktopServices, QPixmap
 from PyQt6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox,
                              QComboBox, QDialog, QFileDialog, QFormLayout,
                              QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-                             QProgressBar, QPushButton, QTableWidget,
-                             QTableWidgetItem, QVBoxLayout)
+                             QProgressBar, QPushButton, QStyle,
+                             QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 from .. import ytvideo
 from ..tagio import WriteOptions
@@ -136,6 +136,7 @@ class YouTubeVideoDialog(QDialog):
         header.setStretchLastSection(True)
         apply_zebra(self.table)
         self.table.itemSelectionChanged.connect(self._show_preview)
+        self.table.itemSelectionChanged.connect(self._update_folder_button)
         self.table.cellDoubleClicked.connect(lambda *_: self._pick_for_rows())
 
         self.btn_pick = QPushButton("&Picture for selected song(s)…")
@@ -182,11 +183,18 @@ class YouTubeVideoDialog(QDialog):
         self.btn_go = QPushButton("&Make videos")
         self.btn_go.setDefault(True)
         self.btn_go.clicked.connect(self._start)
+        self.btn_folder = QPushButton("Open video &folder")
+        self.btn_folder.setIcon(self.style().standardIcon(
+            QStyle.StandardPixmap.SP_DirOpenIcon))
+        self.btn_folder.setToolTip("Open the folder the selected song's "
+                                   "video goes into")
+        self.btn_folder.clicked.connect(self._open_folder)
         self.btn_close = QPushButton("&Close")
         self.btn_close.clicked.connect(self.reject)
         bottom = QHBoxLayout()
         bottom.addWidget(self.status, 1)
         bottom.addWidget(self.progress)
+        bottom.addWidget(self.btn_folder)
         bottom.addWidget(self.btn_go)
         bottom.addWidget(self.btn_close)
 
@@ -331,6 +339,7 @@ class YouTubeVideoDialog(QDialog):
         self.btn_go.setText(f"&Make {todo} video(s)" if todo else "&Make videos")
         self.btn_go.setEnabled(bool(todo) and ytvideo.ffmpeg_available()
                                and not self.running)
+        self._update_folder_button()
         self._show_preview()
 
     # --- preview ---
@@ -436,6 +445,28 @@ class YouTubeVideoDialog(QDialog):
         self.status.setText(f"Done: {made} video(s) made"
                             + (f", {len(failed)} failed" if failed else "")
                             + folder + ".")
+
+    # --- the output folder ---
+
+    def video_folder(self) -> Path | None:
+        """Where the selected song's video goes (the first song's if none
+        is selected): an album can be made from several folders."""
+        if not self.jobs:
+            return None
+        rows = sorted({i.row() for i in self.table.selectedIndexes()})
+        row = rows[0] if rows and rows[0] < len(self.jobs) else 0
+        return self.jobs[row].dst.parent
+
+    def _update_folder_button(self) -> None:
+        if not hasattr(self, "btn_folder"):
+            return
+        folder = self.video_folder()
+        self.btn_folder.setEnabled(bool(folder and folder.is_dir()))
+
+    def _open_folder(self) -> None:
+        folder = self.video_folder()
+        if folder and folder.is_dir():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def _set_busy(self, busy: bool) -> None:
         for w in (self.everyone_box, self.match_names, self.layout_box,

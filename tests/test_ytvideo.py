@@ -273,6 +273,23 @@ def test_dialog_makes_the_videos(qapp, song):
     dlg.done(0)
 
 
+def test_open_folder_button_waits_for_the_folder(qapp, song, monkeypatch):
+    from rifftag.gui import ytvideo as gui
+    a = song("01 - A", title="A")
+    dlg = gui.YouTubeVideoDialog([a])
+    folder = a.path.parent / "YouTube"
+    assert not dlg.btn_folder.isEnabled(), "nothing made yet, no folder"
+    folder.mkdir()
+    dlg.refresh()
+    assert dlg.btn_folder.isEnabled()
+    opened = []
+    monkeypatch.setattr(gui.QDesktopServices, "openUrl",
+                        lambda url: opened.append(url.toLocalFile()))
+    dlg.btn_folder.click()
+    assert opened == [str(folder)]
+    dlg.done(0)
+
+
 def test_reachable_from_the_tools_menu_and_toolbar(qapp):
     from PyQt6.QtWidgets import QMenu
     from rifftag.gui.main import MainWindow
