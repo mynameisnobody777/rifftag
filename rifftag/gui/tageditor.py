@@ -34,7 +34,7 @@ from PyQt6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog,
 from ..casing import CaseRules
 from ..fields import BY_KEY, GROUPS, Kind, group
 from ..tagio import Picture, Track, WriteOptions, read, remove_tags, write
-from .art import ArtDropLabel, ArtError, from_path
+from .art import ArtDropLabel, ArtError, PasteCatcher, from_path
 from .tabs import GENRES, CaseBox
 
 GROUP_TITLES = {
@@ -395,6 +395,11 @@ class TagEditorDialog(QDialog):
         self.art_label.art_dropped.connect(self._art_dropped)
         self.art_label.drop_failed.connect(
             lambda why: self.art_info.setText(f"Not used: {why}"))
+        self.art_label.setToolTip("Drop a picture here, or paste one with "
+                                  "Ctrl+V (saved with the rest)")
+        # Ctrl+V anywhere in the editor sets the cover when the clipboard
+        # holds a picture; a text field still pastes text.
+        self._paste_catcher = PasteCatcher(self, self.art_label.paste)
         self.art_info = QLabel("")
         self.art_info.setAlignment(Qt.AlignmentFlag.AlignCenter)
 

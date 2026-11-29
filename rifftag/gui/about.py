@@ -23,7 +23,7 @@ from ..webimport import __version__ as _web_version
 from .splash import logo_path
 from .theme import is_dark
 
-VERSION = "0.7.1"
+VERSION = "0.7.2"
 TAGLINE = "Edit. Rename. Organize."
 
 #: Where "support RiffTag" points. One link, in this dialog, and nowhere

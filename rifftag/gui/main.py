@@ -31,7 +31,8 @@ from ..renamer import Status, apply as apply_renames, plan, undo as undo_renames
 from ..tagio import (Picture, TagError, WriteOptions, read, remove_tags,
                      write)
 from .. import tracknum
-from .art import ArtDropLabel, ArtError, as_jpeg
+from .art import (ArtDropLabel, ArtError, PasteCatcher, as_jpeg,
+                  from_clipboard)
 from .convert import ConvertDialog
 from .ytvideo import YouTubeVideoDialog
 from .dialogs import AutoFillTrackDialog
@@ -284,6 +285,14 @@ class MainWindow(QMainWindow):
         for widget in (self.file_art, self.folder_art):
             widget.drop_failed.connect(
                 lambda why: self.statusBar().showMessage(f"Not used: {why}"))
+        self.file_art.setToolTip("Drop or paste (right-click) a picture to "
+                                 "put it in the selected files' tags")
+        self.folder_art.setToolTip("Drop or paste (right-click) a picture to "
+                                   "save it as this folder's folder.jpg")
+        # Ctrl+V with a picture on the clipboard: cover art for the
+        # selection, after asking — unlike the tag editor, this writes the
+        # files straight away, so a stray keypress must not.
+        self._paste_catcher = PasteCatcher(self, self._paste_cover)
         for lbl in (self.file_art, self.folder_art):
             lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             lbl.setMinimumSize(190, 190)
@@ -1541,6 +1550,23 @@ class MainWindow(QMainWindow):
         if failed:
             message += f" {len(failed)} failed — {failed[0]}"
         self.statusBar().showMessage(message)
+
+    def _paste_cover(self) -> None:
+        tracks = self.selected_tracks()
+        if not tracks:
+            self.statusBar().showMessage(
+                "Select the files to put the pasted picture on first.")
+            return
+        try:
+            data, mime = from_clipboard()
+        except ArtError as exc:
+            self.statusBar().showMessage(f"Not used: {exc}")
+            return
+        answer = QMessageBox.question(
+            self, APP, f"Put the pasted picture on {len(tracks)} selected "
+            f"file(s) as cover art?\n\nThis replaces their current cover.")
+        if answer == QMessageBox.StandardButton.Yes:
+            self._file_art_dropped(data, mime)
 
     def _folder_art_dropped(self, data: bytes, mime: str) -> None:
         """A picture dropped on Folder cover art is written as folder.jpg.

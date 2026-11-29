@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox,
 
 from .. import ytvideo
 from ..tagio import WriteOptions
+from .art import ArtError, PasteCatcher, from_clipboard
 from .model import apply_zebra
 
 PICK_FILTER = ("Pictures and clips (*.jpg *.jpeg *.png *.webp *.bmp *.gif "
@@ -76,13 +77,15 @@ class YouTubeVideoDialog(QDialog):
         self._worker: _Worker | None = None
         self._tmp = tempfile.TemporaryDirectory(prefix="rifftag-ytprev-")
         self._preview_cache: dict[tuple, QPixmap] = {}
+        self._pasted = 0
 
         intro = QLabel(
             "Each song becomes an MP4 ready to upload: its picture (or a "
             "looping clip) with the song, in a <b>YouTube</b> subfolder "
             "beside it. A picture named like the song — "
-            "<code>03 - Song.jpg</code> — is used for that song by itself. "
-            "The songs are never changed.")
+            "<code>03 - Song.jpg</code> — is used for that song by itself; "
+            "or select songs and press <b>Ctrl+V</b> to paste a picture you "
+            "copied. The songs are never changed.")
         intro.setWordWrap(True)
 
         # --- settings ---
@@ -141,8 +144,10 @@ class YouTubeVideoDialog(QDialog):
 
         self.btn_pick = QPushButton("&Picture for selected song(s)…")
         self.btn_pick.setToolTip("Give the selected songs their own picture "
-                                 "or clip (double-click a row does the same)")
+                                 "or clip (double-click a row does the same; "
+                                 "Ctrl+V pastes a copied picture)")
         self.btn_pick.clicked.connect(self._pick_for_rows)
+        self._paste_catcher = PasteCatcher(self, self.paste_for_rows)
         self.btn_unpick = QPushButton("Back to &default")
         self.btn_unpick.clicked.connect(self._unpick_rows)
         row_buttons = QHBoxLayout()
@@ -282,6 +287,33 @@ class YouTubeVideoDialog(QDialog):
         path = self._ask_file()
         if path is None:
             return
+        for r in rows:
+            self.overrides[Path(self.jobs[r].track.path)] = path
+        self.refresh()
+
+    def paste_for_rows(self) -> None:
+        """Ctrl+V: the clipboard's picture for the selected songs.
+
+        Saved into the dialog's own temp folder (the songs' folders are
+        left alone), which lives until the window closes — the videos are
+        made before then.
+        """
+        if self.running:
+            return
+        rows = self._selected_rows()
+        if not rows:
+            self.status.setText("Select the songs to paste the picture "
+                                "onto first.")
+            return
+        try:
+            data, mime = from_clipboard()
+        except ArtError as exc:
+            self.status.setText(f"Not used: {exc}")
+            return
+        self._pasted += 1
+        ext = ".png" if mime == "image/png" else ".jpg"
+        path = Path(self._tmp.name) / f"Pasted picture {self._pasted}{ext}"
+        path.write_bytes(data)
         for r in rows:
             self.overrides[Path(self.jobs[r].track.path)] = path
         self.refresh()

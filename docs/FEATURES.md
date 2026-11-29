@@ -258,6 +258,29 @@ because all three are how people move a picture around: a file from the file
 manager, an image dragged straight out of a browser (no file involved — the
 pixels arrive on the clipboard), and a path as plain text.
 
+**…or a paste (0.7.2).** Ctrl+V with a picture on the clipboard ("Copy image"
+in a browser or ChatGPT, or Ctrl+C on a file in the file manager), or
+right-click an art box → *Paste picture*:
+
+* **Tag Editor:** sets the art box even while a text field has focus, and is
+  saved with the rest of the dialog's edits.
+* **Main window:** asks "Put the pasted picture on N selected file(s)?"
+  first, because this writes the files straight away and a stray Ctrl+V
+  must not.
+* **Make YouTube videos:** the selected songs get it as their own picture.
+  It is saved in the dialog's temp folder, so nothing is written beside
+  the songs.
+
+A text field with *text* on the clipboard still pastes text.
+
+`art.PasteCatcher` is an application event filter, not a QShortcut, because a
+focused QLineEdit claims Ctrl+V before window shortcuts are consulted.
+**Gotcha:** it attaches to the application only while its window is visible.
+Closed dialogs are hidden, not destroyed, and every app filter runs on every
+event. Leaving them attached piled up hundreds of Python filters across the
+test suite and made it 5× slower (54 s → 291 s), and it would have slowed the
+real app a little more each time a tag editor was opened.
+
 Two rules in `gui/art.py`:
 
 * **JPEG and PNG pass through byte for byte.** Re-encoding a cover someone
