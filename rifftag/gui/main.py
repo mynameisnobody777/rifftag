@@ -48,7 +48,7 @@ from .about import AboutDialog
 from .shortcuts import ShortcutsDialog, repair_shadowed_entry
 from .splash import app_icon, show_splash, wordmark
 from .statusbar import StatusTotals
-from .theme import (Theme, apply as apply_theme, capture_system_palette,
+from .theme import (Theme, checkbox_icon, apply as apply_theme, capture_system_palette,
                     themed_icon, use_portable_style)
 from .subembed import SubtitleEmbedDialog
 from .videolookup import VideoLookupDialog, camera_icon
@@ -242,6 +242,8 @@ class MainWindow(QMainWindow):
         self.files.setSortingEnabled(False)
         self.files.setRootIsDecorated(True)
         self.files.doubleClicked.connect(self._edit_one)
+        self.files.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.files.customContextMenuRequested.connect(self._file_context_menu)
         self.files.selectionModel().selectionChanged.connect(self._selection_changed)
         for i, col in enumerate(DEFAULT_COLUMNS):
             self.files.setColumnWidth(i, col.width)
@@ -463,8 +465,7 @@ class MainWindow(QMainWindow):
         view.addAction(self.act_recursive)
 
         self.act_checkboxes = QAction(
-            self._icon("checkbox", "gtk-apply", "object-select",
-                       fallback=QStyle.StandardPixmap.SP_DialogApplyButton),
+            checkbox_icon(self.palette().color(QPalette.ColorRole.WindowText)),
             "Use check &boxes to select files", self, checkable=True)
         self.act_checkboxes.setToolTip(
             "Tick files instead of highlighting them. Ticks survive scrolling "
@@ -532,6 +533,7 @@ class MainWindow(QMainWindow):
                 ("Get album titles from the Web…", self._web_import),
                 ("Get movie / TV info from TMDB…\tCtrl+Shift+W",
                  self._video_lookup),
+                ("Download subtitles…", self._download_subtitles),
                 ("Embed subtitles into MKV…", self._embed_subtitles),
                 ("Auto fill track #…", self._autofill_track),
                 ("Auto fill episode #…", self._autofill_episode),
@@ -587,6 +589,14 @@ class MainWindow(QMainWindow):
         act_tmdb = QAction("TMDB API &key (movies && TV)…", self)
         act_tmdb.triggered.connect(self._set_tmdb_key)
         opts.addAction(act_tmdb)
+        act_osubs = QAction("&OpenSubtitles account (subtitles)…", self)
+        act_osubs.triggered.connect(self._set_opensubs_account)
+        opts.addAction(act_osubs)
+
+        opts.addSeparator()
+        act_customize = QAction("Customize &toolbar…", self)
+        act_customize.triggered.connect(self._customize_toolbar)
+        opts.addAction(act_customize)
 
         act_shortcuts = QAction("Create &shortcuts…", self)
         act_shortcuts.setToolTip("Add RiffTag to the desktop or the panel")
@@ -627,6 +637,8 @@ class MainWindow(QMainWindow):
         "convert": ("media-optical", "audio-x-generic", "system-run"),
         "youtube": ("video-x-generic", "applications-multimedia",
                     "media-video"),
+        "subtitles": ("add-subtitle", "media-view-subtitles",
+                      "media-view-subtitles-symbolic", "text-x-generic"),
     }
 
     #: Qt's own icons, used when the desktop theme has nothing. This is what
@@ -650,7 +662,13 @@ class MainWindow(QMainWindow):
         "web": QStyle.StandardPixmap.SP_DriveNetIcon,
         "convert": QStyle.StandardPixmap.SP_DriveDVDIcon,
         "youtube": QStyle.StandardPixmap.SP_MediaPlay,
+        "subtitles": QStyle.StandardPixmap.SP_FileDialogContentsView,
     }
+
+    #: Toolbar items off until someone ticks them in Options → Customize
+    #: toolbar. The subtitles icon starts off because the Lyrics / Subtitles
+    #: dropdown already carries it and the strip is near its overflow width.
+    TOOLBAR_DEFAULT_HIDDEN = frozenset({"subtitles"})
 
     @staticmethod
     def _icon(*names: str, fallback=None) -> QIcon:
@@ -680,13 +698,32 @@ class MainWindow(QMainWindow):
         bar.setIconSize(QSize(20, 20))
         self.toolbar = bar
 
+        #: (key, label, action) for every item, in strip order; key "|" is
+        #: a separator. Options → Customize toolbar shows/hides by key.
+        self.toolbar_items: list[tuple[str, str, QAction]] = []
+        self.toolbar_shortcuts: dict[str, QAction] = {}
+
+        def keep(key: str, label: str, a: QAction) -> QAction:
+            self.toolbar_items.append((key, label, a))
+            return a
+
+        def sep() -> None:
+            keep("|", "", bar.addSeparator())
+
         def act(key: str, text: str, slot, shortcut: str = "") -> QAction:
             a = QAction(self._icon(*self.TOOLBAR_ICONS[key],
                                    fallback=self.TOOLBAR_FALLBACK.get(key)),
                         text, self)
             a.setToolTip(text + (f"   ({shortcut})" if shortcut else ""))
             if shortcut:
-                a.setShortcut(shortcut)
+                # On a window-level action, not the button: Qt switches off
+                # the shortcut of a hidden action, and Customize toolbar
+                # hides buttons. (Both carrying it would make it ambiguous.)
+                hotkey = QAction(self)
+                hotkey.setShortcut(shortcut)
+                hotkey.triggered.connect(slot)
+                self.addAction(hotkey)
+                self.toolbar_shortcuts[shortcut] = hotkey
             a.triggered.connect(slot)
             bar.addAction(a)
             if a.icon().isNull():
@@ -695,44 +732,51 @@ class MainWindow(QMainWindow):
                 if button is not None:
                     button.setToolButtonStyle(
                         Qt.ToolButtonStyle.ToolButtonTextOnly)
-            return a
+            return keep(key, text.rstrip("…"), a)
+
+        def add(key: str, label: str, a: QAction) -> None:
+            bar.addAction(a)
+            keep(key, label, a)
 
         # Release Check leads the strip. It is the thing you open the app
         # for when an album is finished, and a leading labelled button is the
         # one position that never ends up behind the overflow chevron.
-        bar.addWidget(self._build_release_button())
-        bar.addWidget(self._build_lyrics_button())
-        bar.addSeparator()
+        keep("release", "Release Check",
+             bar.addWidget(self._build_release_button()))
+        keep("lyrics", "Lyrics / Subtitles menu",
+             bar.addWidget(self._build_lyrics_button()))
+        sep()
 
         act("refresh", "Refresh", self._rescan)
-        bar.addAction(self.act_recursive)
-        bar.addSeparator()
+        add("recursive", "Include subfolders", self.act_recursive)
+        sep()
 
         act("select_all", "Select all", self._select_all, "Ctrl+A")
         act("select_none", "Select none", self._select_none)
         act("invert", "Invert selection", self._invert_selection)
-        bar.addAction(self.act_checkboxes)
-        bar.addSeparator()
+        add("checkboxes", "Use check boxes", self.act_checkboxes)
+        sep()
 
         act("up", "Move file up", lambda: self._move(-1), "Alt+Up")
         act("down", "Move file down", lambda: self._move(+1), "Alt+Down")
-        bar.addSeparator()
+        sep()
 
         act("edit", "Edit all supported tag fields", self._open_tag_editor,
             "Ctrl+F5")
         act("remove", "Remove tags", self._remove_tags)
         act("play", "Play", self._play_selected)
-        bar.addSeparator()
+        sep()
 
         act("embed_art", "Add folder.jpg to files tag", self._embed_folder_jpg)
         act("extract_art", "Extract folder.jpg from files tag",
             self._extract_folder_jpg)
-        bar.addSeparator()
+        sep()
 
-        bar.addWidget(self._build_track_button())
+        keep("track_format", "Track # format",
+             bar.addWidget(self._build_track_button()))
         act("autofill", "Auto fill track #…", self._autofill_track)
         act("episode", "Auto fill episode #…", self._autofill_episode)
-        bar.addSeparator()
+        sep()
         act("web", "Get album titles from the Web…", self._web_import, "Ctrl+W")
         self.act_tmdb = QAction(
             camera_icon(self.palette().color(QPalette.ColorRole.WindowText)),
@@ -740,9 +784,11 @@ class MainWindow(QMainWindow):
         self.act_tmdb.setToolTip(
             "Get movie / TV info from TMDB…   (Ctrl+Shift+W)")
         self.act_tmdb.triggered.connect(self._video_lookup)
-        bar.addAction(self.act_tmdb)
+        add("tmdb", "Get movie / TV info from TMDB", self.act_tmdb)
+        act("subtitles", "Download subtitles…", self._download_subtitles)
         act("convert", "Convert audio format…", self._convert)
         act("youtube", "Make YouTube videos…", self._youtube_videos)
+        self._apply_toolbar_prefs()
 
         stored = str(self.settings.value("toolbar_place", "list") or "list")
         self._place_toolbar(stored)
@@ -782,27 +828,80 @@ class MainWindow(QMainWindow):
 
         The lyrics tools were in the Tools menu and nobody found them. Two
         more silhouettes in an icon-only strip would not have helped, so this
-        one carries its own word.
+        one carries its own word. Subtitles joined it 2026-11-29 (Dave's
+        idea): one labelled menu for the words that go with music *and*
+        film, instead of another icon in a strip near its overflow width.
         """
         button = QToolButton()
-        button.setText("Lyrics ")
+        button.setText("Lyrics / Subs ")
         button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        button.setToolTip("Clean up or import the lyrics on these files")
+        button.setToolTip("Lyrics for songs, subtitles for videos")
         menu = QMenu(button)
         menu.addAction("Clean lyrics for streaming…", self._clean_lyrics)
         menu.addAction("Import lyrics from text files…", self._import_lyrics)
         menu.addSeparator()
         menu.addAction("Sync lyrics to the music…", self._sync_lyrics)
+        menu.addSeparator()
+        menu.addAction("Download subtitles…", self._download_subtitles)
+        menu.addAction("Embed subtitles into MKV…",
+                       lambda: self._embed_subtitles())
         button.setMenu(menu)
         self.lyrics_menu = menu
         self.lyrics_button = button
         return button
 
+    # --- toolbar customising (Dave, 2026-11-29) ---
+
+    def toolbar_hidden(self) -> set[str]:
+        raw = self.settings.value("toolbar_hidden", None)
+        if raw in (None, ""):
+            return set(self.TOOLBAR_DEFAULT_HIDDEN)
+        try:
+            return set(json.loads(str(raw)))
+        except (ValueError, TypeError):
+            return set(self.TOOLBAR_DEFAULT_HIDDEN)
+
+    def set_toolbar_hidden(self, hidden) -> None:
+        """Save and apply; ``None`` restores the defaults."""
+        if hidden is None:
+            self.settings.remove("toolbar_hidden")
+        else:
+            self.settings.setValue("toolbar_hidden", json.dumps(sorted(hidden)))
+        self._apply_toolbar_prefs()
+
+    def _apply_toolbar_prefs(self) -> None:
+        """Show the ticked items; then show a separator only between two
+        visible groups, so hiding a whole group leaves no double bars."""
+        hidden = self.toolbar_hidden()
+        for key, _label, action in self.toolbar_items:
+            if key != "|":
+                action.setVisible(key not in hidden)
+        pending, seen_item = None, False
+        for key, _label, action in self.toolbar_items:
+            if key == "|":
+                action.setVisible(False)
+                if seen_item:
+                    pending = action
+            elif action.isVisible():
+                if pending is not None:
+                    pending.setVisible(True)
+                    pending = None
+                seen_item = True
+
+    def _customize_toolbar(self) -> None:
+        from .toolbarprefs import ToolbarDialog
+        items = [(k, label, a.icon()) for k, label, a in self.toolbar_items
+                 if k != "|"]
+        dialog = ToolbarDialog(items, self.toolbar_hidden(),
+                               self.TOOLBAR_DEFAULT_HIDDEN, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.set_toolbar_hidden(dialog.hidden)
+
     def _build_track_button(self) -> QToolButton:
-        """The "track #" dropdown. Each entry shows what it produces."""
+        """The "Track #" dropdown. Each entry shows what it produces."""
         button = QToolButton()
-        button.setText("track # ")
+        button.setText("Track # ")
         button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         button.setToolTip("Restyle the track numbers these files already have")
         menu = QMenu(button)
@@ -839,6 +938,10 @@ class MainWindow(QMainWindow):
         if hasattr(self, "act_tmdb"):
             # Drawn, not themed, so it has to be redrawn in the new colour.
             self.act_tmdb.setIcon(camera_icon(
+                QApplication.instance().palette().color(
+                    QPalette.ColorRole.WindowText)))
+        if hasattr(self, "act_checkboxes"):
+            self.act_checkboxes.setIcon(checkbox_icon(
                 QApplication.instance().palette().color(
                     QPalette.ColorRole.WindowText)))
 
@@ -1810,8 +1913,123 @@ class MainWindow(QMainWindow):
             else:
                 self._refresh_tracks(tracks)
 
-    def _embed_subtitles(self) -> None:
+    # --- right-click menu on the file list (Dave, 2026-11-29) ---
+
+    def _context_targets(self, pos) -> list:
+        """What a right-click acts on: the selection (or ticks), else the
+        row under the pointer. Qt already selects an unselected row on a
+        right-click, so this fallback only matters in check-box mode with
+        nothing ticked."""
+        tracks = self.selected_tracks()
+        if tracks:
+            return tracks
+        index = self.files.indexAt(pos)
+        return self.model.tracks_under(index) if index.isValid() else []
+
+    def _build_file_menu(self, tracks) -> QMenu:
+        menu = QMenu(self.files)
+        n = len(tracks)
+        many = f" ({n} files)" if n > 1 else ""
+        menu.addAction(self._icon("media-playback-start",
+                                  fallback=QStyle.StandardPixmap.SP_MediaPlay),
+                       "Play" + many,
+                       lambda: self.player.play_tracks(tracks))
+        menu.addAction(self._icon("document-edit", "accessories-text-editor",
+                                  fallback=QStyle.StandardPixmap.SP_FileDialogDetailedView),
+                       "Edit tags…" + many, self._open_tag_editor)
+        from ..opensubs import is_video
+        if any(is_video(t.path) for t in tracks):
+            menu.addSeparator()
+            menu.addAction("Download subtitles…", self._download_subtitles)
+        if any(t.path.suffix.lower() in (".mkv", ".mka", ".webm")
+               for t in tracks):
+            if not any(is_video(t.path) for t in tracks):
+                menu.addSeparator()
+            menu.addAction("Embed subtitles into MKV…", self._embed_subtitles)
+        menu.addSeparator()
+        menu.addAction(self._icon("user-trash", "edit-delete",
+                                  fallback=QStyle.StandardPixmap.SP_TrashIcon),
+                       "Delete file…" if n == 1 else f"Delete {n} files…",
+                       lambda: self._delete_files(tracks))
+        return menu
+
+    def _file_context_menu(self, pos) -> None:
+        tracks = self._context_targets(pos)
+        if not tracks:
+            return
+        self._file_menu = self._build_file_menu(tracks)   # kept for tests
+        self._file_menu.exec(self.files.viewport().mapToGlobal(pos))
+
+    def _delete_files(self, tracks) -> None:
+        """Send files to the desktop Trash (Recycle Bin on Windows) after a
+        confirmation. Trash, not unlink: one mis-click on a film must be
+        recoverable. If the Trash refuses (some network mounts have none),
+        the file is left alone and reported — never deleted outright."""
+        from PyQt6.QtCore import QFile
+        if not tracks:
+            return
+        names = "\n".join(t.path.name for t in tracks[:10])
+        if len(tracks) > 10:
+            names += f"\n…and {len(tracks) - 10} more"
+        text = (f"Move {'this file' if len(tracks) == 1 else f'these {len(tracks)} files'}"
+                f" to the Trash?\n\n{names}\n\n"
+                "You can restore from the Trash if this was a mistake.")
+        answer = QMessageBox.question(
+            self, "Delete file" if len(tracks) == 1 else "Delete files", text,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        current = self.player.current()
+        if current is not None and any(t.path == current.path for t in tracks):
+            self.player.stop()          # don't trash a file mid-playback
+        gone, failures = [], []
+        for track in tracks:
+            ok = QFile.moveToTrash(str(track.path))
+            ok = ok[0] if isinstance(ok, tuple) else ok
+            if ok:
+                gone.append(track.path)
+            else:
+                failures.append(track.path.name)
+        self.model.remove_paths(gone)
+        self.files.expandAll()
+        self._selection_changed()
+        self.statusBar().showMessage(f"Moved {len(gone)} file(s) to the Trash")
+        if failures:
+            QMessageBox.warning(
+                self, APP, "Could not move to the Trash (left untouched):\n\n"
+                + "\n".join(failures))
+
+    def _download_subtitles(self) -> None:
+        from ..opensubs import is_video
+        from .about import VERSION
+        from .subdownload import SubtitleDownloadDialog
         tracks = self._require_selection()
+        if not tracks:
+            return
+        if not any(is_video(t.path) for t in tracks):
+            QMessageBox.information(self, APP,
+                                    "Select one or more video files first.")
+            return
+        if not str(self.settings.value("opensubs_key", "") or ""):
+            if not self._set_opensubs_account():
+                return
+        dialog = SubtitleDownloadDialog(tracks, self, settings=self.settings,
+                                        user_agent=f"{APP} v{VERSION}")
+        dialog.exec()
+        if dialog.saved:
+            self.statusBar().showMessage(
+                f"Downloaded {len(dialog.saved)} subtitle file(s)")
+        if dialog.embed_tracks:
+            self._embed_subtitles(dialog.embed_tracks)
+
+    def _set_opensubs_account(self) -> bool:
+        from .subdownload import AccountDialog
+        return AccountDialog(self.settings, self).exec() == \
+            QDialog.DialogCode.Accepted
+
+    def _embed_subtitles(self, tracks=None) -> None:
+        tracks = tracks or self._require_selection()
         if not tracks:
             return
         dialog = SubtitleEmbedDialog(tracks, self)

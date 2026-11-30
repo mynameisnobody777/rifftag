@@ -343,3 +343,37 @@ def is_dark(palette: QPalette | None = None) -> bool:
         app = QApplication.instance()
         palette = app.palette() if app else QPalette()
     return palette.color(QPalette.ColorRole.Base).lightness() < 128
+
+
+def checkbox_icon(colour: QColor) -> QIcon:
+    """A tick inside a square — the "Use check boxes" toolbar button.
+
+    Drawn because the theme's "checkbox" name fell back to the same green
+    tick as Release Check on Dave's desktop (2026-11-29), and Windows has no
+    theme icons at all. Text colour, like ``camera_icon``, so it matches the
+    monochrome buttons in light and dark; redrawn on a theme change.
+    """
+    from PyQt6.QtCore import QPointF, QRectF, Qt
+    from PyQt6.QtGui import QPainter, QPainterPath, QPen, QPixmap
+    icon = QIcon()
+    for size in (16, 20, 24, 32, 40, 48):
+        pm = QPixmap(size, size)
+        pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.scale(size / 24.0, size / 24.0)
+        pen = QPen(colour, 2.0)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(QRectF(3.0, 3.0, 18.0, 18.0), 3.0, 3.0)
+        tick = QPainterPath(QPointF(7.0, 12.5))
+        tick.lineTo(QPointF(10.5, 16.0))
+        tick.lineTo(QPointF(17.0, 8.0))
+        p.setPen(QPen(colour, 2.6, Qt.PenStyle.SolidLine,
+                      Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        p.drawPath(tick)
+        p.end()
+        icon.addPixmap(pm)
+    return icon

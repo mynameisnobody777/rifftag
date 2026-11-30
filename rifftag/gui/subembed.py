@@ -88,12 +88,13 @@ class SubtitleEmbedDialog(QDialog):
         header.setStretchLastSection(True)
         for row, plan in enumerate(self.plans):
             status = (plan.error or ("Ready" if plan.add else
-                                     ("Nothing new" if plan.already
-                                      else "No subtitle files found")))
+                                     ("Nothing new — those languages are "
+                                      "already inside" if plan.already
+                                      else "No subtitle files beside it")))
             for col, text in enumerate((
                     plan.video.name,
                     ", ".join(s.label for s in plan.add),
-                    ", ".join(s.label for s in plan.already), status)):
+                    ", ".join(plan.inside) or "none", status)):
                 self.table.setItem(row, col, QTableWidgetItem(text))
         self.table.resizeColumnsToContents()
         if self.table.columnWidth(0) > 380:

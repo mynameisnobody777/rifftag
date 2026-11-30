@@ -148,3 +148,33 @@ def test_the_dialog_runs_the_batch(film, tmp_path):
         time.sleep(0.01)
     assert not dlg.running and dlg.embedded == 1
     assert dlg.table.item(0, 3).text() == "Added 2 track(s)"
+
+
+def test_inside_labels_list_every_subtitle_track():
+    """Dave's film carried ENG + ENG SDH and the window said nothing about
+    them (2026-11-29)."""
+    from rifftag.subtitles import _inside_labels
+    info = {"tracks": [
+        {"type": "video", "properties": {}},
+        {"type": "subtitles", "properties": {"language": "eng",
+                                             "track_name": "ENG"}},
+        {"type": "subtitles", "properties": {"language": "eng",
+                                             "track_name": "ENG SDH",
+                                             "flag_hearing_impaired": True}},
+        {"type": "subtitles", "properties": {"language": "fre",
+                                             "forced_track": True}},
+        {"type": "subtitles", "properties": {}},
+    ]}
+    assert _inside_labels(info) == ["ENG", "ENG SDH", "French (Forced)",
+                                    "unnamed"]
+
+
+def test_plan_reports_tracks_inside_with_no_sidecars(monkeypatch, tmp_path):
+    from rifftag import subtitles
+    video = tmp_path / "Film (2017).mkv"
+    video.write_bytes(b"")
+    monkeypatch.setattr(subtitles.matroska, "identify", lambda p: {
+        "tracks": [{"type": "subtitles",
+                    "properties": {"language": "eng", "track_name": "ENG"}}]})
+    p = subtitles.plan(video)
+    assert p.inside == ["ENG"] and p.add == [] and not p.error

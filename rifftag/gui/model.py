@@ -387,6 +387,35 @@ class FileListModel(QAbstractItemModel):
         self._rebuild_visible()
         self.endResetModel()
 
+    def remove_paths(self, paths) -> None:
+        """Drop files from the model for good (they were deleted from disk).
+
+        Unlike ``hide_paths`` this is not undone by Show All: the rows are
+        gone from ``all_children`` too, and a folder left with no files goes
+        with them, so the list matches the disk without a rescan.
+        """
+        gone = set(paths)
+        if not gone:
+            return
+        self.beginResetModel()
+        for folder in list(self._root.all_children):
+            shared = folder.children is folder.all_children
+            folder.all_children[:] = [c for c in folder.all_children
+                                      if c.path not in gone]
+            if not shared:
+                folder.children[:] = [c for c in folder.children
+                                      if c.path not in gone]
+            if not folder.all_children:
+                self._root.all_children.remove(folder)
+                if self._root.children is not self._root.all_children \
+                        and folder in self._root.children:
+                    self._root.children.remove(folder)
+                self._by_folder.pop(folder.path, None)
+        self._checked -= gone
+        self._hidden -= gone
+        self._rebuild_visible()
+        self.endResetModel()
+
     def show_all(self) -> None:
         self.beginResetModel()
         self.filter_text = ""

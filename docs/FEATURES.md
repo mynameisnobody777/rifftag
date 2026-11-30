@@ -71,7 +71,75 @@ Free space is checked first. Languages already inside are skipped. Non-UTF-8
 .srt is passed as windows-1252. Sidecars are kept unless "delete" is ticked
 (deleted only after a verified swap). MP4 is left alone on purpose: Plex reads
 .srt beside an MP4, and an ffmpeg remux risks the iTunes tags. Engine:
-`rifftag/subtitles.py`; window: `gui/subembed.py`.
+`rifftag/subtitles.py`; window: `gui/subembed.py`. "Already inside" lists
+every subtitle track in the file (`Plan.inside`, from `mkvmerge -J`, track
+name or language + Forced/SDH) even when no sidecars exist — until
+2026-11-29 it only listed sidecars that were already embedded, so a film
+carrying ENG + ENG SDH showed a blank column.
+
+**Download subtitles** (Tools menu and the file-list right-click; added
+2026-11-29, unreleased). OpenSubtitles.com REST API v1, client in
+`rifftag/opensubs.py`, window in `gui/subdownload.py`, account in Options →
+OpenSubtitles account (`AccountDialog`). Each user brings their own **consumer
+API key** (opensubtitles.com/consumers) plus username + password — searching
+needs only the key, `POST /download` needs a login token. Settings keys:
+`opensubs_key/user/password` (plain text, said in the window),
+`opensubs_token/_token_time/_host` (token reused for 23 h; `/login` can return
+a different `base_url`, e.g. vip-api, and the token is only good there),
+`opensubs_lang`, `opensubs_embed`. Search order (`OpenSubtitles.search`): (1) file **hash** (`movie_hash`,
+first+last 64 KiB + size) — but any RiffTag tag write or embed changes those
+bytes, so in an edited library this rarely hits; (2) **identify the film**:
+`GET /features?query=&type=movie|tvshow&year=` → `pick_feature` (same
+normalised title, same year, most subtitles) → `GET /subtitles?tmdb_id=` (TV:
+`parent_tmdb_id` + season/episode; `imdb_id` if no TMDB id); (3) only if that
+finds nothing, the loose `?query=` search, filtered to matching titles.
+**Why step 2 exists (2026-11-29, live):** `?query=the man who invented
+christmas&year=2017` returned 4,641 hits whose first 50 were only 10 for that
+film (Mark Felt: The Man Who…, The Christmas Cottage…); ranking by downloads
+then pre-picked the wrong film. By `tmdb_id=450322`: 10 of 10 correct. The
+window passes the file's `year` tag for files renamed to a bare title.
+`search` returns a `Found` list whose `.note` says what was searched and
+which route answered; the window shows it as the Status tooltip, and in the
+status line when nothing was found. Added after Dave once saw "nothing" for
+a film that searches fine (2026-11-29, not reproduced — most likely a RiffTag
+window started before that day's reinstall).
+Ranking: exact-match → human-made → non-SDH → downloads. Params must be
+sorted + lower-case or the API redirects. Saves `Name.<639-2>.srt` (`eng`,
+`.sdh`, never overwrites: `.eng.2.srt`), which `subtitles.parse_sidecar`
+reads back — so for MKVs the window hands straight to Embed subtitles (the
+safe remux); it never touches a video itself. Quota: 406 or `remaining: 0` → `QuotaError`, stops the batch.
+**Gotchas:** the official docs (Stoplight) are JS-only and could not be
+fetched; the API facts came from subliminal 2.8's `opensubtitlescom.py`
+(`pip download subliminal`). Working live since 2026-11-29 (Dave
+downloaded and embedded for The Man Who Invented Christmas). Live API checks
+can be re-run with Dave's key read from `~/.config/rifftag/RiffTag.conf`
+(searching costs no download quota). `tmdb.guess` turns dots to
+spaces ("Mr. Robot" → "mr robot"), fine for OpenSubtitles' fuzzy search.
+
+**Lyrics / Subs button + Customize toolbar** (2026-11-29). The labelled
+Lyrics dropdown became "Lyrics / Subs" (shortened from Subtitles to save
+width) and carries Download / Embed
+subtitles (Dave's pick over a new tab or another icon). Options → Customize
+toolbar… (`gui/toolbarprefs.py`) ticks items on/off by key
+(`MainWindow.toolbar_items`, QSettings `toolbar_hidden` = JSON list; absent =
+defaults, `TOOLBAR_DEFAULT_HIDDEN` = the optional subtitles icon). Order is
+fixed; separators show only between visible groups. **Gotcha:** Qt disables
+the shortcut of a hidden QAction, so toolbar shortcuts (Ctrl+A, Ctrl+F5,
+Alt+Up/Down, Ctrl+W) live on window-level actions (`toolbar_shortcuts`), not
+the buttons — never put the same shortcut on both (ambiguous = neither fires).
+The "Use check boxes" button has a drawn icon (`theme.checkbox_icon`, tick in
+a square, text colour, redrawn on theme change): the theme's "checkbox" name
+resolved to the same green tick as Release Check. "Track #" is capitalised.
+Dave may commission a custom icon set later.
+(Tests never touch Dave's real settings: `tests/conftest.py` points
+`XDG_CONFIG_HOME` at a temp dir before PyQt loads.)
+
+**Right-click menu on the file list** (2026-11-29): Play, Edit tags…, Download
+subtitles… (videos), Embed subtitles into MKV… (mkv/mka/webm), Delete file….
+Delete = Trash via `QFile.moveToTrash` after a Yes/No defaulting to No; a
+refusal leaves the file and reports it, never unlinks. Rows leave via
+`FileListModel.remove_paths` (Show All cannot bring them back). Sidecars are
+not deleted with the film.
 
 **Plex / Jellyfin naming and episode pictures** (2026-11-28, 0.6). Two ways,
 on purpose — Dave likes a program to offer more than one route:

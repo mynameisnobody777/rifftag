@@ -2749,7 +2749,7 @@ def test_release_check_is_a_labelled_button_not_another_icon(qapp):
     assert w.release_button.toolButtonStyle() in (
         Qt.ToolButtonStyle.ToolButtonTextOnly,
         Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-    assert w.lyrics_button.text().strip() == "Lyrics"
+    assert w.lyrics_button.text().strip() == "Lyrics / Subs"
     labels = [a.text() for a in w.lyrics_menu.actions()]
     assert "Clean lyrics for streaming…" in labels
     assert "Import lyrics from text files…" in labels
@@ -4687,3 +4687,416 @@ def test_album_lookup_for_one_file_starts_at_its_track(qapp, library):
     assert dlg.filled_values["title"] == "In Bloom"
     assert tagio.read(files[1]).values["title"] == "In Bloom"   # untouched
     assert dlg.wrote == 0
+
+
+# --- right-click menu on the file list (2026-11-29) ---
+
+def _menu_texts(menu):
+    return [a.text() for a in menu.actions() if not a.isSeparator()]
+
+
+def _select_file(w, row):
+    from PyQt6.QtCore import QItemSelectionModel
+    index = w.model.index(row, 0, w.model.index(0, 0))
+    w.files.selectionModel().select(
+        index, QItemSelectionModel.SelectionFlag.ClearAndSelect
+        | QItemSelectionModel.SelectionFlag.Rows)
+    return index
+
+
+def test_context_menu_offers_play_edit_delete(qapp, library):
+    folder, files = library
+    w = MainWindow()
+    w.folder = folder
+    _scan(w, folder)
+    _select_file(w, 1)
+    texts = _menu_texts(w._build_file_menu(w.selected_tracks()))
+    assert texts == ["Play", "Edit tags…", "Delete file…"]
+    assert not any("subtitle" in t.lower() for t in texts), "mp3: no MKV item"
+
+
+def test_context_menu_play_plays_the_selection(qapp, library, monkeypatch):
+    folder, files = library
+    w = MainWindow()
+    w.folder = folder
+    _scan(w, folder)
+    _select_file(w, 2)
+    played = []
+    monkeypatch.setattr(w.player, "play_tracks",
+                        lambda tracks, start=None: played.append(tracks))
+    menu = w._build_file_menu(w.selected_tracks())
+    next(a for a in menu.actions() if a.text() == "Play").trigger()
+    assert [t.path for t in played[0]] == [files[2]]
+
+
+def test_context_menu_falls_back_to_the_row_under_the_pointer(qapp, library):
+    folder, files = library
+    w = MainWindow()
+    w.folder = folder
+    _scan(w, folder)
+    w._toggle_checkboxes(True)                  # nothing ticked
+    w.show()
+    index = w.model.index(0, 0, w.model.index(0, 0))
+    pos = w.files.visualRect(index).center()
+    assert [t.path for t in w._context_targets(pos)] == [files[0]]
+    w._toggle_checkboxes(False)
+
+
+def test_delete_asks_first_and_no_keeps_the_file(qapp, library, monkeypatch):
+    from PyQt6.QtCore import QFile
+    folder, files = library
+    w = MainWindow()
+    w.folder = folder
+    _scan(w, folder)
+    trashed = []
+    monkeypatch.setattr(QFile, "moveToTrash",
+                        lambda p: trashed.append(p) or (True, ""))
+    w._delete_files([w.model.all_tracks()[0]])  # autouse fixture answers No
+    assert trashed == []
+    assert len(w.model.all_tracks()) == 3
+
+
+def test_delete_yes_trashes_and_drops_the_row(qapp, library, monkeypatch):
+    from PyQt6.QtCore import QFile
+    from PyQt6.QtWidgets import QMessageBox
+    folder, files = library
+    w = MainWindow()
+    w.folder = folder
+    _scan(w, folder)
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: (
+        asked.append(a[2]) or QMessageBox.StandardButton.Yes))
+    trashed = []
+    monkeypatch.setattr(QFile, "moveToTrash",
+                        lambda p: trashed.append(p) or (True, ""))
+    w._delete_files([w.model.all_tracks()[1]])
+    assert trashed == [str(files[1])]
+    assert files[1].name in asked[0]
+    assert [t.path for t in w.model.all_tracks()] == [files[0], files[2]]
+    w.model.show_all()                          # a deleted row never returns
+    assert len(w.model.all_tracks()) == 2
+
+
+def test_delete_last_file_removes_the_folder_row(qapp, library, monkeypatch):
+    from PyQt6.QtCore import QFile
+    from PyQt6.QtWidgets import QMessageBox
+    folder, files = library
+    w = MainWindow()
+    w.folder = folder
+    _scan(w, folder)
+    monkeypatch.setattr(QMessageBox, "question",
+                        lambda *a, **k: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(QFile, "moveToTrash", lambda p: (True, ""))
+    w._delete_files(w.model.all_tracks())
+    assert w.model.rowCount() == 0
+
+
+def test_delete_trash_refusal_leaves_file_listed(qapp, library, monkeypatch):
+    from PyQt6.QtCore import QFile
+    from PyQt6.QtWidgets import QMessageBox
+    folder, files = library
+    w = MainWindow()
+    w.folder = folder
+    _scan(w, folder)
+    monkeypatch.setattr(QMessageBox, "question",
+                        lambda *a, **k: QMessageBox.StandardButton.Yes)
+    warned = []
+    monkeypatch.setattr(QMessageBox, "warning",
+                        lambda *a, **k: warned.append(a[2]))
+    monkeypatch.setattr(QFile, "moveToTrash", lambda p: (False, ""))
+    w._delete_files([w.model.all_tracks()[0]])
+    assert files[0].exists() and len(w.model.all_tracks()) == 3
+    assert files[0].name in warned[0]
+
+
+# --- subtitle downloads (OpenSubtitles, 2026-11-29) ---
+
+class _FakeSubs:
+    """Stands in for opensubs.OpenSubtitles: no network, no threads needed
+    beyond the dialog's own."""
+
+    def __init__(self, results, can_download=True):
+        from rifftag import opensubs
+        self.results = results
+        self.available = True
+        self.can_download = can_download
+        self.token = "NEWTOKEN"
+        self.host = "api.opensubtitles.com"
+        self.remaining = 12
+        self.searched, self.downloaded = [], []
+        self._opensubs = opensubs
+
+    def search(self, path, lang, query="", year=""):
+        self.searched.append((path.name, lang, query))
+        return list(self.results)
+
+    def download(self, path, result):
+        self.downloaded.append((path.name, result.file_id))
+        dest = self._opensubs.sidecar_path(path, result.language)
+        dest.write_text("1\n00:00:01,000 --> 00:00:02,000\nHi\n")
+        return dest
+
+
+def _wait(dialog, qapp):
+    import time as _t
+    end = _t.time() + 10
+    while dialog.running and _t.time() < end:
+        qapp.processEvents()
+        _t.sleep(0.01)
+    qapp.processEvents()
+    assert not dialog.running
+
+
+def _videos(tmp_path):
+    from types import SimpleNamespace
+    out = []
+    for name in ("Movie (2001).mkv", "Other (1999).mp4", "song.mp3"):
+        p = tmp_path / name
+        p.write_bytes(b"")
+        out.append(SimpleNamespace(path=p))
+    return out
+
+
+def _subs_settings(tmp_path):
+    from PyQt6.QtCore import QSettings
+    s = QSettings(str(tmp_path / "t.conf"), QSettings.Format.IniFormat)
+    s.setValue("opensubs_key", "KEY")
+    return s
+
+
+def _hits():
+    from rifftag.opensubs import Result
+    return [Result(file_id=2, release="Movie.WEB", language="en",
+                   hash_match=True, downloads=5),
+            Result(file_id=1, release="Movie.BluRay", language="en",
+                   downloads=900)]
+
+
+def test_subtitle_dialog_searches_videos_and_picks_best(qapp, tmp_path):
+    from rifftag.gui.subdownload import SubtitleDownloadDialog
+    d = SubtitleDownloadDialog(_videos(tmp_path), settings=_subs_settings(
+        tmp_path), auto_search=False)
+    d.client = _FakeSubs(_hits())
+    assert [t.path.name for t in d.videos] == ["Movie (2001).mkv",
+                                               "Other (1999).mp4"]
+    d._search_all()
+    _wait(d, qapp)
+    assert [s[0] for s in d.client.searched] == ["Movie (2001).mkv",
+                                                 "Other (1999).mp4"]
+    assert d.chosen[0].file_id == 2, "exact file match pre-chosen"
+    assert "✓" in d.files.item(0, 1).text()
+    assert d.btn_go.isEnabled() and "2 subtitle" in d.btn_go.text()
+    d.close()
+
+
+def test_subtitle_dialog_lets_another_hit_be_chosen(qapp, tmp_path):
+    from rifftag.gui.subdownload import SubtitleDownloadDialog
+    d = SubtitleDownloadDialog(_videos(tmp_path), settings=_subs_settings(
+        tmp_path), auto_search=False)
+    d.client = _FakeSubs(_hits())
+    d._search_all()
+    _wait(d, qapp)
+    d.files.setCurrentCell(1, 0)
+    assert d.hits.rowCount() == 2
+    d._choose(1)
+    assert d.chosen[1].file_id == 1
+    d.close()
+
+
+def test_subtitle_download_saves_sidecars_and_hands_mkv_to_embed(qapp,
+                                                                  tmp_path):
+    from rifftag.gui.subdownload import SubtitleDownloadDialog
+    settings = _subs_settings(tmp_path)
+    d = SubtitleDownloadDialog(_videos(tmp_path), settings=settings,
+                               auto_search=False)
+    d.client = _FakeSubs(_hits())
+    d._search_all()
+    _wait(d, qapp)
+    d.embed_check.setChecked(True)
+    d._download()
+    _wait(d, qapp)
+    assert (tmp_path / "Movie (2001).eng.srt").exists()
+    assert (tmp_path / "Other (1999).eng.srt").exists()
+    assert [t.path.name for t in d.embed_tracks] == ["Movie (2001).mkv"]
+    assert settings.value("opensubs_token") == "NEWTOKEN", "login remembered"
+
+
+def test_subtitle_download_without_embed_keeps_window_open(qapp, tmp_path):
+    from rifftag.gui.subdownload import SubtitleDownloadDialog
+    d = SubtitleDownloadDialog(_videos(tmp_path), settings=_subs_settings(
+        tmp_path), auto_search=False)
+    d.client = _FakeSubs(_hits())
+    d._search_all()
+    _wait(d, qapp)
+    d.embed_check.setChecked(False)
+    d._download()
+    _wait(d, qapp)
+    assert d.embed_tracks == []
+    assert "12 download(s) left today" in d.status.text()
+    assert not d.btn_go.isEnabled(), "nothing left to download"
+    d.close()
+
+
+def test_subtitle_download_needs_login_details(qapp, tmp_path):
+    from rifftag.gui.subdownload import SubtitleDownloadDialog
+    d = SubtitleDownloadDialog(_videos(tmp_path), settings=_subs_settings(
+        tmp_path), auto_search=False)
+    d.client = _FakeSubs(_hits(), can_download=False)
+    d._search_all()
+    _wait(d, qapp)
+    d._download()
+    assert not d.running and d.client.downloaded == []
+    assert "username and password" in d.status.text()
+    d.close()
+
+
+def test_subtitle_search_error_shows_in_the_row(qapp, tmp_path):
+    from rifftag import opensubs
+    from rifftag.gui.subdownload import SubtitleDownloadDialog
+    d = SubtitleDownloadDialog(_videos(tmp_path), settings=_subs_settings(
+        tmp_path), auto_search=False)
+    fake = _FakeSubs([])
+
+    def boom(*a, **k):
+        raise opensubs.OpenSubsError("Could not reach OpenSubtitles: down")
+    fake.search = boom
+    d.client = fake
+    d._search_all()
+    _wait(d, qapp)
+    assert "Could not reach" in d.files.item(0, 2).text()
+    d.close()
+
+
+def test_subtitle_dialog_without_key_explains(qapp, tmp_path):
+    from PyQt6.QtCore import QSettings
+    from rifftag.gui.subdownload import SubtitleDownloadDialog
+    empty = QSettings(str(tmp_path / "e.conf"), QSettings.Format.IniFormat)
+    d = SubtitleDownloadDialog(_videos(tmp_path), settings=empty)
+    assert not d.running
+    assert "opensubtitles.com/consumers" in d.status.text()
+    d.close()
+
+
+def test_account_dialog_saves_and_drops_old_token(qapp, tmp_path):
+    from rifftag.gui.subdownload import AccountDialog
+    s = _subs_settings(tmp_path)
+    s.setValue("opensubs_token", "OLD")
+    d = AccountDialog(s)
+    assert d.edits["opensubs_password"].echoMode().name == "Password"
+    d.edits["opensubs_user"].setText(" dave ")
+    d.edits["opensubs_password"].setText("pw")
+    d._save()
+    assert s.value("opensubs_user") == "dave"
+    assert s.value("opensubs_password") == "pw"
+    assert s.value("opensubs_token") is None
+
+
+def test_context_menu_offers_subtitles_for_video(qapp, sample, tmp_path):
+    folder = tmp_path / "films"
+    folder.mkdir()
+    film = sample("mkv", "film").rename(folder / "Film (2001).mkv")
+    w = MainWindow()
+    w.folder = folder
+    _scan(w, folder)
+    texts = _menu_texts(w._build_file_menu(w.model.all_tracks()))
+    assert "Download subtitles…" in texts
+    assert "Embed subtitles into MKV…" in texts
+    assert texts[-1] == "Delete file…"
+
+
+def test_about_credits_opensubtitles(qapp):
+    from rifftag.gui.about import AboutDialog
+    d = AboutDialog()
+    assert "OpenSubtitles" in d.findChild(QTextBrowser).toPlainText()
+    d.close()
+
+
+# --- toolbar customising + Lyrics / Subtitles menu (2026-11-29) ---
+
+@pytest.fixture
+def fresh_toolbar_prefs():
+    from PyQt6.QtCore import QSettings
+    from rifftag.gui.main import APP, ORG
+    s = QSettings(ORG, APP)             # the window's own settings file
+    saved = s.value("toolbar_hidden", None)
+    s.remove("toolbar_hidden")
+    yield
+    if saved is None:
+        s.remove("toolbar_hidden")
+    else:
+        s.setValue("toolbar_hidden", saved)
+
+
+def _shown(w):
+    return {k for k, _l, a in w.toolbar_items if k != "|" and a.isVisible()}
+
+
+def test_lyrics_menu_carries_subtitles(qapp):
+    w = MainWindow()
+    labels = [a.text() for a in w.lyrics_menu.actions()]
+    assert "Download subtitles…" in labels
+    assert "Embed subtitles into MKV…" in labels
+    assert "Sync lyrics to the music…" in labels
+
+
+def test_toolbar_defaults_hide_only_the_subtitles_icon(qapp,
+                                                       fresh_toolbar_prefs):
+    w = MainWindow()
+    w.show()
+    keys = [k for k, _l, _a in w.toolbar_items if k != "|"]
+    assert len(keys) == len(set(keys)), "keys are unique"
+    assert set(keys) - _shown(w) == {"subtitles"}
+
+
+def test_hiding_items_and_restoring_defaults(qapp, fresh_toolbar_prefs):
+    w = MainWindow()
+    w.show()
+    w.set_toolbar_hidden({"up", "down", "subtitles"})
+    assert "up" not in _shown(w) and "release" in _shown(w)
+    # the separator either side of the hidden up/down group must not double
+    vis = [k for k, _l, a in w.toolbar_items if a.isVisible()]
+    assert all(not (a == "|" and b == "|") for a, b in zip(vis, vis[1:]))
+    assert vis[0] != "|" and vis[-1] != "|"
+    w2 = MainWindow()                         # remembered across launches
+    assert "up" not in _shown(w2)
+    w.set_toolbar_hidden(None)
+    assert w.toolbar_hidden() == {"subtitles"}
+    w2.close()
+
+
+def test_toolbar_dialog_returns_ticks_and_restore(qapp):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtGui import QIcon
+    from rifftag.gui.toolbarprefs import ToolbarDialog
+    items = [("a", "A", QIcon()), ("b", "B", QIcon()), ("c", "C", QIcon())]
+    d = ToolbarDialog(items, {"c"}, {"c"})
+    d.list.item(0).setCheckState(Qt.CheckState.Unchecked)
+    d._ok()
+    assert d.hidden == {"a", "c"}
+    d = ToolbarDialog(items, {"a", "b"}, {"c"})
+    d._restore()
+    d._ok()
+    assert d.hidden is None, "restore = no stored preference"
+
+
+def test_hidden_button_keeps_its_shortcut(qapp, fresh_toolbar_prefs):
+    w = MainWindow()
+    w.set_toolbar_hidden({"edit"})
+    edit = next(a for k, _l, a in w.toolbar_items if k == "edit")
+    assert not edit.isVisible()
+    key = w.toolbar_shortcuts["Ctrl+F5"]
+    assert key.isVisible() and key.isEnabled() and key in w.actions()
+    w.set_toolbar_hidden(None)
+
+
+def test_checkbox_button_has_its_own_icon_and_labels_read_well(qapp):
+    """Dave: the check-box button wore the same tick as Release Check, and
+    "track #" wanted a capital (2026-11-29)."""
+    w = MainWindow()
+    a = w.act_checkboxes.icon().pixmap(24, 24).toImage()
+    b = w.release_button.icon().pixmap(24, 24).toImage()
+    assert not w.act_checkboxes.icon().isNull()
+    assert a != b
+    assert w.lyrics_button.text().strip() == "Lyrics / Subs"
+    track = next(a for k, _l, a in w.toolbar_items if k == "track_format")
+    assert w.toolbar.widgetForAction(track).text().strip() == "Track #"

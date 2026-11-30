@@ -151,6 +151,10 @@ class Plan:
     video: Path
     add: list[Sidecar] = field(default_factory=list)
     already: list[Sidecar] = field(default_factory=list)   # embedded before
+    #: every subtitle track the file holds now, as players will label it.
+    #: Filled even when there are no sidecars: the window's "Already inside"
+    #: column was blank for a film carrying ENG + ENG SDH (Dave, 2026-11-29).
+    inside: list[str] = field(default_factory=list)
     error: str = ""
 
 
@@ -167,6 +171,24 @@ def _existing_subs(info: dict) -> set[tuple[str, bool, bool]]:
     return out
 
 
+def _inside_labels(info: dict) -> list[str]:
+    out = []
+    for t in info.get("tracks") or []:
+        if t.get("type") != "subtitles":
+            continue
+        props = t.get("properties") or {}
+        lang = props.get("language") or "und"
+        name = props.get("track_name") or next(
+            (n for c, n in _LANGS.values() if c == _LANGS.get(lang, (lang,))[0]),
+            "" if lang == "und" else lang)
+        flags = [w for w, on in (("Forced", props.get("forced_track")),
+                                 ("SDH", props.get("flag_hearing_impaired")))
+                 if on and w.lower() not in str(name).lower()]
+        out.append((name or "unnamed") + (f" ({', '.join(flags)})"
+                                          if flags else ""))
+    return out
+
+
 def plan(video: Path) -> Plan:
     """What embedding would add, skipping languages already inside."""
     video = Path(video)
@@ -175,13 +197,13 @@ def plan(video: Path) -> Plan:
         result.error = "not a Matroska file (MP4 keeps its .srt beside it)"
         return result
     sidecars = find_sidecars(video)
-    if not sidecars:
-        return result
     try:
-        have = _existing_subs(matroska.identify(video))
+        info = matroska.identify(video)
     except matroska.MatroskaError as exc:
-        result.error = str(exc)
+        result.error = str(exc) if sidecars else ""
         return result
+    result.inside = _inside_labels(info)
+    have = _existing_subs(info)
     for s in sidecars:
         key = (s.language, s.forced, s.sdh)
         (result.already if key in have else result.add).append(s)
