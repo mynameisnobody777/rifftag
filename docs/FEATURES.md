@@ -78,7 +78,7 @@ name or language + Forced/SDH) even when no sidecars exist — until
 carrying ENG + ENG SDH showed a blank column.
 
 **Download subtitles** (Tools menu and the file-list right-click; added
-2026-11-29, unreleased). OpenSubtitles.com REST API v1, client in
+0.8, 2026-11-29). OpenSubtitles.com REST API v1, client in
 `rifftag/opensubs.py`, window in `gui/subdownload.py`, account in Options →
 OpenSubtitles account (`AccountDialog`). Each user brings their own **consumer
 API key** (opensubtitles.com/consumers) plus username + password — searching
